@@ -114,6 +114,8 @@ import dev.miubridge.ui.rememberLiveViewEnabled
 import dev.miubridge.ui.ScreenWatchDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
+import dev.miubridge.server.Installer
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -273,19 +275,71 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Where fetching an update stands: null idle, 0..1 downloading, or the reason it stopped. */
+    private sealed interface Fetch {
+        data class Downloading(val progress: Float) : Fetch
+        data class Failed(val why: String) : Fetch
+    }
+
     @Composable
     private fun UpdateCard(release: Updates.Release) {
+        var fetch by remember { mutableStateOf<Fetch?>(null) }
+        // Read again on each return to the app, since the owner allows installs in settings.
+        val canInstall = remember(resumes) { Installer.allowed(this) }
+        val failedText = stringResource(R.string.update_failed)
+        val badText = stringResource(R.string.update_bad_file)
+        fun start() {
+            if (release.apk == null) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(release.page))) }
+                return
+            }
+            if (fetch is Fetch.Downloading) return
+            if (!Installer.allowed(this)) {
+                // Android asks once; the owner comes back and taps again.
+                runCatching { Installer.askToAllow(this) }
+                return
+            }
+            fetch = Fetch.Downloading(0f)
+            // The activity's scope, so the download is not dropped when the card leaves the screen.
+            lifecycleScope.launch {
+                fetch = try {
+                    val apk = Updates(this@MainActivity).download(release) { p -> runOnUiThread { fetch = Fetch.Downloading(p) } }
+                    Installer.install(this@MainActivity, apk)
+                    null
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Fetch.Failed(if (e.message == "checksum mismatch") badText else failedText)
+                }
+            }
+        }
+        val body = when (val f = fetch) {
+            null -> stringResource(
+                when {
+                    release.apk == null -> R.string.update_body
+                    canInstall -> R.string.update_body_install
+                    else -> R.string.update_body_allow
+                },
+            )
+            is Fetch.Downloading -> stringResource(R.string.update_downloading, (f.progress * 100).toInt())
+            is Fetch.Failed -> f.why
+        }
         Box(Modifier.padding(bottom = 12.dp)) {
             GroupCard {
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.update_title, release.version)) },
-                    supportingContent = { Text(stringResource(R.string.update_body)) },
+                    supportingContent = {
+                        Column {
+                            Text(body)
+                            (fetch as? Fetch.Downloading)?.let {
+                                androidx.compose.material3.LinearProgressIndicator(progress = { it.progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                            }
+                        }
+                    },
                     leadingContent = { Icon(Icons.Filled.Info, null) },
                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                     colors = clearItem(),
-                    modifier = Modifier.clickable {
-                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(release.page))) }
-                    },
+                    modifier = Modifier.clickable { start() },
                 )
             }
         }

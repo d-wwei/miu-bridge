@@ -142,6 +142,11 @@
     <string name="action_turn_off">关闭</string>
     <string name="update_title">有新版本 %1$s</string>
     <string name="update_body">点这里打开下载页</string>
+    <string name="update_body_install">点一下下载并安装</string>
+    <string name="update_body_allow">点一下，允许 Miu Bridge 安装更新，再回来点一次</string>
+    <string name="update_downloading">正在下载… %1$d%%</string>
+    <string name="update_failed">下载失败，点一下重试</string>
+    <string name="update_bad_file">下载的文件和发布的不一致，没有安装。点一下重试</string>
     <string name="trace_title">帮助改进 Miu Bridge</string>
     <string name="trace_body">把这台手机上工具调用的匿名使用数据发给我们：用了哪个工具、在哪个 App、成功没有、错误码、花了多久。帮我们找到 agent 在哪里卡住。随时可以在“更多”里改。</string>
     <string name="trace_never">使用数据里绝不包含：屏幕上的内容、截图、输入的文字、链接、你的账号和邮箱。用一个随机 id 代替你的账号；退出时会删除已发送的数据。</string>
