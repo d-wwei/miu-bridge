@@ -439,7 +439,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun GroupCard(content: @Composable () -> Unit) {
+    private fun GroupCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             shape = MaterialTheme.shapes.extraLarge,
