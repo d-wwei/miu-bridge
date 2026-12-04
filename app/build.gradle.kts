@@ -22,7 +22,7 @@ android {
         versionName = "0.2.9"
         buildConfigField("String", "RELAY_URL", "\"${providers.gradleProperty("relayUrl").getOrElse("https://phone.jinshang.ai,https://hk.jinshang.ai")}\"")
         // The GitHub repository whose releases the app checks for a newer version; empty turns the check off.
-        buildConfigField("String", "RELEASES_REPO", "\"${providers.gradleProperty("releasesRepo").getOrElse("js8544/miu-bridge")}\"")
+        buildConfigField("String", "RELEASES_REPO", "\"${providers.gradleProperty("releasesRepo").getOrElse("miulab-ai/miu-bridge")}\"")
     }
     signingConfigs {
         if (keystore != null) create("release") {

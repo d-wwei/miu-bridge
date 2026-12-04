@@ -4,8 +4,8 @@ English | [简体中文](README.zh-CN.md)
 
 **Let any AI agent use the apps on your Android phone, while you keep using it.**
 
-[![Latest release](https://img.shields.io/github/v/release/js8544/miu-bridge)](https://github.com/js8544/miu-bridge/releases/latest)
-[![License](https://img.shields.io/github/license/js8544/miu-bridge)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/miulab-ai/miu-bridge)](https://github.com/miulab-ai/miu-bridge/releases/latest)
+[![License](https://img.shields.io/github/license/miulab-ai/miu-bridge)](LICENSE)
 
 <p align="center"><img src="docs/hero.png" alt="Left: the phone's own screen showing Miu Bridge. Right: the background display where an agent has opened Settings." width="640"></p>
 
@@ -16,7 +16,7 @@ pocket. It works with any agent on any device (Claude Code, Codex, or your own) 
 
 ## Install
 
-1. Download the APK from the [latest release](https://github.com/js8544/miu-bridge/releases/latest)
+1. Download the APK from the [latest release](https://github.com/miulab-ai/miu-bridge/releases/latest)
    and install it (Android 11 or later).
 2. Open Miu Bridge and follow the checklist. It takes a couple of minutes and needs no computer and
    no account.
