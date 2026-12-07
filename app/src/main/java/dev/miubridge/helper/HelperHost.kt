@@ -12,6 +12,9 @@ class HelperFailure(message: String) : Exception(message)
 internal class HelperHost(main: Handler, private val apk: String) {
     private val screen = VirtualScreen(main)
     private val input by lazy { InputInjector() }
+
+    /** The display as video for the computer the phone is plugged into: see [Cast]. */
+    val cast = Cast(screen, { input }, { wake(it) })
     private val tasks by lazy { Tasks() }
 
     @Synchronized
