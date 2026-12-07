@@ -149,7 +149,7 @@ Out, repeatedly: 4 bytes of length (big-endian, counting what follows), 1 byte o
 
 | Kind | Payload |
 | --- | --- |
-| `M` | JSON `{ w, h, pixelW, pixelH, touch: true }`: the display's pixels (touches are given in these) and the video's |
+| `M` | JSON `{ w, h, pixelW, pixelH, touch: true, protected }`: the display's pixels (touches are given in these), the video's, and the windows in front protected from capture; sent again when those change |
 | `V` | 1 byte (1 = key frame), 8 bytes of time in microseconds, one frame as Annex-B H.264 |
 | `E` | JSON `{ error }`, then the connection closes |
 
@@ -162,6 +162,17 @@ The video is a second display that mirrors the background one, scaled down, in a
 its own so that it draws while the phone sleeps; screenshots go on as before. One viewer at a time:
 a new connection ends the one before. Miu Desk's hand-off page uses it to give the phone to its owner
 through a link.
+
+## Windows protected from capture
+
+Apps mark some windows FLAG_SECURE, many sign-in and payment pages among them. Android draws those
+only on secure displays, and making the background display one takes CAPTURE_SECURE_VIDEO_OUTPUT,
+which the shell user does not have. So on the background display such a window is black, in
+screenshots and in the cast video, and injected taps and keys do not reach it (Back included); its
+element tree still reads. The helper finds them in `dumpsys window windows` (visible, on the
+background display, `SECURE` among the flags): every result that returns a screen then carries
+`protected` (the windows) and a `notice`, and the cast's `M` lists them. Only the phone's own
+screen shows and operates them (`phone_handoff`).
 
 ## Known adbd behaviour
 

@@ -23,7 +23,9 @@ import java.io.InputStreamReader
  * through the phone's USB debugging: `adb forward tcp:<port> localabstract:miubridge-cast`.
  *
  * Out, repeatedly: 4 bytes of length (big-endian, counting what follows), 1 byte of kind, the payload.
- *   M  JSON { w, h (the display's pixels, which touches are given in), pixelW, pixelH (the video's), touch: true }
+ *   M  JSON { w, h (the display's pixels, which touches are given in), pixelW, pixelH (the video's), touch: true,
+ *      protected: [windows] }, again whenever the protected windows change: windows in front that
+ *      are protected from capture (FLAG_SECURE) are black in the video (see SecureWindows)
  *   V  1 byte (1 = key frame), 8 bytes of time in microseconds, one frame as Annex-B H.264
  *   E  JSON { error }, then the connection closes
  * In, one JSON object per line: first the settings { fps, bitrate, maxSide }, then any of
@@ -67,6 +69,16 @@ internal class Cast(private val screen: VirtualScreen, private val input: () -> 
         private val out = DataOutputStream(BufferedOutputStream(socket.outputStream, 1 shl 16))
         @Volatile private var codec: MediaCodec? = null
         private var casting: ((android.media.Image) -> Unit)? = null
+        private var meta: JSONObject? = null
+        private var shielded: List<String> = emptyList()
+        private var checked = 0L
+
+        private fun secureNow(): List<String> = screen.displayId.takeIf { it > 0 }?.let { runCatching { SecureWindows.on(it) }.getOrNull() } ?: shielded
+
+        private fun sendMeta() {
+            val m = meta ?: return
+            send('M', JSONObject(m.toString()).put("protected", org.json.JSONArray(shielded)).toString().toByteArray())
+        }
         @Volatile private var stopped = false
 
         fun stop() {
@@ -123,7 +135,9 @@ internal class Cast(private val screen: VirtualScreen, private val input: () -> 
                 screen.startCast(fps, hook)
                 casting = hook
                 Log.i(HelperMain.TAG, "cast: display ${screen.displayId} ${dw}x$dh as ${vw}x$vh")
-                send('M', JSONObject().put("w", dw).put("h", dh).put("pixelW", vw).put("pixelH", vh).put("touch", true).toString().toByteArray())
+                meta = JSONObject().put("w", dw).put("h", dh).put("pixelW", vw).put("pixelH", vh).put("touch", true)
+                shielded = secureNow()
+                sendMeta()
                 Thread({ commands(reader) }, "pb-cast-in").start()
                 drain(c)
             } catch (e: Throwable) {
@@ -146,6 +160,15 @@ internal class Cast(private val screen: VirtualScreen, private val input: () -> 
             val info = MediaCodec.BufferInfo()
             var config: ByteArray? = null
             while (!stopped) {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - checked > 1_500) {
+                    checked = now
+                    val s = secureNow()
+                    if (s != shielded) {
+                        shielded = s
+                        sendMeta()
+                    }
+                }
                 val i = c.dequeueOutputBuffer(info, 100_000)
                 if (i < 0) continue
                 val buf = c.getOutputBuffer(i)
