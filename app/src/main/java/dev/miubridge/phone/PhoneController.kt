@@ -63,7 +63,7 @@ class PhoneController(private val context: Context) : CommandHandler {
     private val screenKeeper = ScreenKeeper(context)
     @Volatile private var helper: HelperClient? = null
     @Volatile private var screen: Screen? = null
-    @Volatile private var lastSnapshot: UiSnapshot? = null
+    private val published = PublishedScreen()
 
     private class Screen(val id: Int, val width: Int, val height: Int, val dpi: Int)
     private class BadRequest(message: String, val code: String = "bad_request") : Exception(message)
@@ -110,7 +110,7 @@ class PhoneController(private val context: Context) : CommandHandler {
         val h = helper
         helper = null
         screen = null
-        lastSnapshot = null
+        published.last = null
         ScreenReaderService.targetDisplay = -1
         screenKeeper.release()
         _state.update { it.copy(shellReady = false, message = context.getString(R.string.phone_closed)) }
@@ -258,7 +258,7 @@ class PhoneController(private val context: Context) : CommandHandler {
      * way to see it. Saves the second round trip a separate phone_screenshot would cost.
      */
     private suspend fun withPicture(result: CommandResult.Ok, asked: Boolean): CommandResult.Ok {
-        if (!asked && lastSnapshot?.unreadable != true) return result
+        if (!asked && published.last?.unreadable != true) return result
         val shot = runCatching { screenshot() }.getOrNull() as? CommandResult.Ok ?: return result
         for (key in listOf("image_width", "image_height", "scale")) result.payload.put(key, shot.payload.get(key))
         return CommandResult.Ok(result.payload, shot.images)
@@ -285,7 +285,7 @@ class PhoneController(private val context: Context) : CommandHandler {
         if (s != null) {
             out.put("display", JSONObject().put("id", s.id).put("width", s.width).put("height", s.height).put("dpi", s.dpi))
             // While the app is out of the foreground the display shows no window; it is still the app that comes back.
-            out.put("package", svc?.topPackage(s.id) ?: lastSnapshot?.packageName?.takeIf { left } ?: JSONObject.NULL)
+            out.put("package", svc?.topPackage(s.id) ?: published.last?.packageName?.takeIf { left } ?: JSONObject.NULL)
         } else out.put("message", state.value.message)
         return out
     }
@@ -354,7 +354,7 @@ class PhoneController(private val context: Context) : CommandHandler {
         }
         delay(pacing.waitBefore(SystemClock.elapsedRealtime()))
 
-        val before = lastSnapshot?.text
+        val before = published.last?.text
         val result = action()
         if (result !is CommandResult.Ok) return result
         val pkg = result.payload.optString("package").takeIf { it.isNotEmpty() && it != "null" } ?: target
@@ -427,7 +427,7 @@ class PhoneController(private val context: Context) : CommandHandler {
     }
 
     private suspend fun startOnScreen(pkg: String?, intent: List<String>, done: String): CommandResult {
-        val before = lastSnapshot
+        val before = published.last
         val reply = withHelper { h ->
             h.call("launch", JSONObject().put("package", pkg ?: "").put("intent", JSONArray(intent)), 20_000)
         }
@@ -447,7 +447,7 @@ class PhoneController(private val context: Context) : CommandHandler {
         var result = snapshot(done, first)
         var treelessSince = 0L
         while (SystemClock.elapsedRealtime() < deadline) {
-            val snap = lastSnapshot ?: break // no accessibility service: nothing to wait on
+            val snap = published.last ?: break // no accessibility service: nothing to wait on
             if (snap.refs.size >= 2) break
             val now = SystemClock.elapsedRealtime()
             // A window that stays without elements for a while is a tree-less app, not a slow one.
@@ -518,7 +518,7 @@ class PhoneController(private val context: Context) : CommandHandler {
                     it.call("paste", JSONObject().put("text", text))
                 }
             }
-            val pkg = svc?.topPackage(s.id) ?: lastSnapshot?.packageName
+            val pkg = svc?.topPackage(s.id) ?: published.last?.packageName
             if (pkg != null && svc != null && withContext(Dispatchers.IO) { svc.typeAsKeyboard(pkg, text) }) {
                 settle()
                 return CommandResult.Ok(snapshot("typed ${text.length} characters into the focused field; check with phone_screenshot"))
@@ -542,7 +542,7 @@ class PhoneController(private val context: Context) : CommandHandler {
         val reply = withHelper { it.call("handoff") }
         val pkg = reply.json.optString("package")
         _state.update { it.copy(message = context.getString(R.string.phone_handed_off, pkg.ifBlank { context.getString(R.string.phone_the_app) })) }
-        lastSnapshot = null
+        published.last = null
         return CommandResult.Ok(
             JSONObject().put("moved", pkg).put("note", "The app is now on the owner's main screen; tell the owner what needs their attention. When they say they are done, phone_takeback brings it back as they left it."),
         )
@@ -551,7 +551,7 @@ class PhoneController(private val context: Context) : CommandHandler {
     /** Brings the app given to the owner by [handoff] back to the background display, in the state the owner left it. */
     private suspend fun takeback(): CommandResult {
         requireScreen()
-        val before = lastSnapshot
+        val before = published.last
         val reply = try {
             withHelper { it.call("takeback") }
         } catch (e: HelperError) {
@@ -573,7 +573,7 @@ class PhoneController(private val context: Context) : CommandHandler {
     /** Runs a helper action, waits for the display to settle, and returns the new snapshot. */
     private suspend fun act(done: String, action: (HelperClient) -> Unit): CommandResult {
         requireScreen()
-        val before = lastSnapshot
+        val before = published.last
         CallTiming.measure("action_ms") { withHelper(action) }
         val after = CallTiming.measure("settle_ms") { settled(before) }
         return CommandResult.Ok(CallTiming.measure("read_ms") { snapshot(done, after) })
@@ -611,12 +611,12 @@ class PhoneController(private val context: Context) : CommandHandler {
         if (done != null) json.put("done", done)
         val svc = ScreenReaderService.current.value
         if (svc == null) {
-            lastSnapshot = null
+            published.last = null
             return json.put("snapshot", "(accessibility service not connected; use phone_screenshot)")
         }
         val snap = taken ?: withContext(Dispatchers.IO) { svc.snapshot(s.id, s.width, s.height) }
         if (taken != null && stillLoading) json.put("loading", true)
-        lastSnapshot = snap
+        published.last = snap
         return json.put("package", snap.packageName ?: JSONObject.NULL).put("snapshot", snap.text)
     }
 
@@ -663,14 +663,14 @@ class PhoneController(private val context: Context) : CommandHandler {
         val s = requireScreen()
         val svc = ScreenReaderService.current.value
             ?: throw BadRequest("the accessibility service is not connected, so elements cannot be found; use x and y from phone_screenshot", "reader_unavailable")
-        // A look at the screen for finding the element only. It must not replace lastSnapshot: the agent
+        // A look at the screen for finding the element only. It must not replace published.last: the agent
         // has not seen it, and its refs are numbered afresh, so the agent's next ref would name another element.
         suspend fun fresh() = withContext(Dispatchers.IO) { svc.snapshot(s.id, s.width, s.height) }
         fun describe(key: String, r: UiRef) = "[$key] ${r.role}" + (r.name?.let { " \"$it\"" } ?: "") + (r.id?.let { " #$it" } ?: "")
 
         val key = Selector.refKey(target)
         val entry: UiRef = if (key != null) {
-            val before = lastSnapshot ?: throw BadRequest("unknown ref $target; refs come from the latest snapshot, call phone_snapshot", "not_found")
+            val before = published.last ?: throw BadRequest("unknown ref $target; refs come from the latest snapshot, call phone_snapshot", "not_found")
             val known = before.refs[key] ?: throw BadRequest("unknown ref $target; refs come from the latest snapshot, call phone_snapshot", "not_found")
             val now = fresh()
             val wasOneOf = before.refs.values.count { it.sameElementAs(known) }
@@ -745,9 +745,8 @@ class PhoneController(private val context: Context) : CommandHandler {
         val selector = try { Selector.parse(target) } catch (e: IllegalArgumentException) { throw BadRequest(e.message ?: "bad selector") }
         val deadline = SystemClock.elapsedRealtime() + timeout
         while (true) {
-            val snap = withContext(Dispatchers.IO) { svc.snapshot(s.id, s.width, s.height) }.also { lastSnapshot = it }
-            val present = selector.matches(snap).isNotEmpty()
-            if (present != gone) {
+            val snap = withContext(Dispatchers.IO) { svc.snapshot(s.id, s.width, s.height) }
+            if (published.finishWait(snap, selector, gone)) {
                 return CommandResult.Ok(JSONObject().put("display", s.id).put("done", if (gone) "$target is gone" else "$target is on the screen")
                     .put("package", snap.packageName ?: JSONObject.NULL).put("snapshot", snap.text))
             }

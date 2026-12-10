@@ -117,6 +117,17 @@ data class UiSnapshot(
     val busy: Boolean = false,
 )
 
+/** Numbered refs belong to the last snapshot returned to the caller. */
+internal class PublishedScreen {
+    @Volatile var last: UiSnapshot? = null
+
+    fun finishWait(observed: UiSnapshot, selector: Selector, gone: Boolean): Boolean {
+        if (selector.matches(observed).isEmpty() != gone) return false
+        last = observed
+        return true
+    }
+}
+
 /**
  * Renders windows as one line per meaningful node: `[e3] button "OK" @540,1620 #ok_btn (disabled)`.
  * Invisible subtrees and empty containers are skipped. A clickable container without its own text
