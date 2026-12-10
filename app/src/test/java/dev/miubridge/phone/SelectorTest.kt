@@ -56,4 +56,17 @@ class SelectorTest {
     }
 
     @Test(expected = IllegalArgumentException::class) fun rejectsUnknownForms() { Selector.parse("css=.btn") }
+
+    @Test fun nthIndexesTheFilteredScreenInOrderFromEitherEnd() {
+        for (size in 0..30) {
+            val refs = (0 until size).associate { "e${it + 1}" to UiRef(it, 0, null, name = if (it % 2 == 0) "yes" else "no") }
+            val snapshot = UiSnapshot("header", null, refs)
+            val matches = refs.filterValues { it.name == "yes" }.keys.toList()
+            for (n in (-size - 1)..(size + 1)) {
+                val expected = if (n < 0) matches.asReversed().getOrNull(-1 - n) else matches.getOrNull(n)
+                val result = Selector.parse("text=yes >> nth=$n").matches(snapshot).map { it.key }
+                assertEquals(listOfNotNull(expected), result)
+            }
+        }
+    }
 }
