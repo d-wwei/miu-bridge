@@ -153,11 +153,10 @@ class ScriptRunner(private val context: Context, private val tools: CommandHandl
         private val PRELUDE = """
             function findRef(snapshot, pattern) {
               var lines = String(snapshot || '').split('\n');
+              if (pattern instanceof RegExp) pattern = new RegExp(pattern);
               for (var i = 0; i < lines.length; i++) {
-                if (pattern.test ? pattern.test(lines[i]) : lines[i].indexOf(pattern) >= 0) {
-                  var m = lines[i].match(/\[(e\d+)\]/);
-                  if (m) return m[1];
-                }
+                var ref = /^\s*\[(e\d+)\]/.exec(lines[i]);
+                if (ref && (pattern.test ? pattern.test(lines[i]) : lines[i].indexOf(pattern) >= 0)) return ref[1];
               }
               return null;
             }
@@ -182,6 +181,12 @@ class ScriptRunner(private val context: Context, private val tools: CommandHandl
             var phone = {
               call: function (name, args) { return call(name, args); },
               apps: function (query) { return call('phone_apps', {query: query}).apps || []; },
+              appsByPackage: function (packages) {
+                var names = Array.from(packages);
+                if (!names.length) return [];
+                var byName = new Map(phone.apps().map(function (app) { return [app.package, app]; }));
+                return names.map(function (name) { return byName.get(name) || null; });
+              },
               status: function () { return call('phone_status', {}); },
               snapshot: function (opts) { return __screen(call('phone_snapshot', __opts({}, opts))); },
               screenshot: function () { return call('phone_screenshot', {}); },

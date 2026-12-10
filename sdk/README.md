@@ -41,6 +41,7 @@ console.log(screen.texts());
 | Python | JavaScript | What it does |
 | --- | --- | --- |
 | `apps(query=None)` | `apps(query)` | Launchable apps (label, package), all or those matching a word. |
+| `apps_by_package(names)` | `appsByPackage(names)` | Check exact package names in one inventory read. Results follow the input order, include the blocked flag when set, and use None/null for missing apps. |
 | `status()` | `status()` | The phone's state without touching it: locked, ready, display size, app in front, restarted, version. |
 | `launch(package)` | `launch(pkg)` | Open an app on the background display. |
 | `open_url(url)` | `openUrl(url)` | Open a link with the app that handles it. |

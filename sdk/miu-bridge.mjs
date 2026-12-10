@@ -39,8 +39,11 @@ export class Screen {
   get lines() { return this.text.split("\n").slice(1); }
   /** The ref of the first element whose line matches the regular expression, or null. */
   find(pattern) {
-    const re = pattern instanceof RegExp ? pattern : new RegExp(pattern);
-    for (const line of this.lines) if (re.test(line)) { const m = line.match(/\[(e\d+)\]/); if (m) return m[1]; }
+    const re = new RegExp(pattern);
+    for (const line of this.lines) {
+      const ref = /^\s*\[(e\d+)\]/.exec(line);
+      if (ref && re.test(line)) return ref[1];
+    }
     return null;
   }
   /** The quoted labels on the screen, in order. */
@@ -58,7 +61,16 @@ export class Screenshot {
 
 // End-to-end encryption ({ e2e: true }): bodies sealed with AES-256-GCM under a key derived from the token.
 const bytes = (text) => new TextEncoder().encode(text);
-const fromB64 = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+function fromB64(text) {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  if (typeof globalThis.Buffer?.from === "function") {
+    Buffer.from(bytes.buffer).write(binary, "latin1");
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
 const toB64 = (buf) => { let s = ""; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 async function sealKey(token) {
   const { subtle } = globalThis.crypto;
@@ -80,7 +92,7 @@ async function seal(key, body) {
 }
 /** The phone's answer to the request sent with this nonce. */
 async function open(key, text, nonce) {
-  const packed = fromB64(text.slice(3));
+  const packed = fromB64(text.slice(3).replace(/-/g, "+").replace(/_/g, "/"));
   let plain;
   try {
     plain = new Uint8Array(await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv: packed.subarray(0, 12), additionalData: nonce }, key, packed.subarray(12)));
@@ -178,7 +190,7 @@ export class Phone {
     const content = reply.result?.content ?? [];
     const text = content.filter((c) => c.type === "text").map((c) => c.text).join("");
     if (reply.result?.isError) throw new PhoneError(text, reply.result.structuredContent?.code ?? "failed");
-    const images = content.filter((c) => c.type === "image").map((c) => Uint8Array.from(atob(c.data), (ch) => ch.charCodeAt(0)));
+    const images = content.filter((c) => c.type === "image").map((c) => fromB64(c.data));
     let data;
     try { data = JSON.parse(text); } catch { data = { text }; }
     return { data, images };
@@ -192,6 +204,13 @@ export class Phone {
   // --- looking ---
   /** Launchable apps: [{label, package, blocked?}]; with a query, only those whose label or package contains it. */
   async apps(query) { return (await this.call("phone_apps", { query })).data.apps ?? []; }
+  /** Look up exact package names in one inventory read, preserving request order and missing entries. */
+  async appsByPackage(packages) {
+    const names = Array.from(packages);
+    if (!names.length) return [];
+    const byName = new Map((await this.apps()).map(app => [app.package, app]));
+    return names.map(name => byName.get(name) ?? null);
+  }
   /** The phone's state without touching it: locked, ready, display {id, width, height, dpi}, package, reader, restarted, handed_off (the package the owner holds from handoff, or null), version. */
   async status() { return (await this.call("phone_status")).data; }
   /** The screen as text. Every method that returns a Screen takes a last argument {screenshot: true} to get its picture too (screen.screenshot). */

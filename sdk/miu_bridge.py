@@ -64,10 +64,9 @@ class Screen:
     def find(self, pattern):
         """The ref of the first element whose line matches the regular expression, or None."""
         for line in self.lines:
-            if re.search(pattern, line):
-                m = re.search(r"\[(e\d+)\]", line)
-                if m:
-                    return m.group(1)
+            ref = re.match(r"\s*\[(e\d+)\]", line)
+            if ref and re.search(pattern, line):
+                return ref.group(1)
         return None
 
     def texts(self):
@@ -279,6 +278,14 @@ class Phone:
     def apps(self, query=None):
         """Launchable apps: [{"label", "package", "blocked"?}]; with a query, only those whose label or package contains it."""
         return self.call("phone_apps", query=query)[0].get("apps", [])
+
+    def apps_by_package(self, packages):
+        """Look up exact package names in one inventory read. Missing entries are None."""
+        names = list(packages)
+        if not names:
+            return []
+        by_name = {app["package"]: app for app in self.apps()}
+        return [by_name.get(name) for name in names]
 
     def status(self):
         """The phone's state without touching it: locked, ready, display {id, width, height, dpi}, package, reader, restarted, handed_off (the package the owner holds from handoff, or null), version."""
