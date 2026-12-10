@@ -645,11 +645,7 @@ class PhoneController(private val context: Context) : CommandHandler {
     private suspend fun point(p: JSONObject): Pair<Int, Int> {
         val s = requireScreen()
         val target = p.optString("ref")
-        if (target.isNotBlank()) return locate(target).let { l ->
-            // Land a few pixels off the centre, never on the same dot twice.
-            if (pace == "fast") l.x to l.y
-            else (l.x + (-3..3).random()).coerceIn(0, s.width - 1) to (l.y + (-3..3).random()).coerceIn(0, s.height - 1)
-        }
+        if (target.isNotBlank()) return locate(target, varyPoint = pace != "fast").let { it.x to it.y }
         if (!p.has("x") || !p.has("y")) throw BadRequest("give ref (a ref or a selector), or x and y")
         return checked(s, p.getInt("x"), p.getInt("y"))
     }
@@ -663,7 +659,7 @@ class PhoneController(private val context: Context) : CommandHandler {
      * for it to appear; it must name exactly one element. Either way the position must hold still
      * before it is used, so a page that is still loading does not shift the tap onto something else.
      */
-    private suspend fun locate(target: String, timeoutMs: Long = 3_000): Located {
+    private suspend fun locate(target: String, timeoutMs: Long = 3_000, varyPoint: Boolean = false): Located {
         val s = requireScreen()
         val svc = ScreenReaderService.current.value
             ?: throw BadRequest("the accessibility service is not connected, so elements cannot be found; use x and y from phone_screenshot", "reader_unavailable")
@@ -726,9 +722,10 @@ class PhoneController(private val context: Context) : CommandHandler {
             if (next == rect) break
             rect = next
         }
-        val x = (maxOf(rect.left, 0) + minOf(rect.right, s.width)) / 2
-        val y = (maxOf(rect.top, 0) + minOf(rect.bottom, s.height)) / 2
-        if (rect.isEmpty || x !in 0 until s.width || y !in 0 until s.height) {
+        fun offset() = if (varyPoint) (-3..3).random() else 0
+        val x = visiblePixel(rect.left, rect.right, s.width, offset())
+        val y = visiblePixel(rect.top, rect.bottom, s.height, offset())
+        if (x == null || y == null) {
             throw BadRequest("that element is not on the visible part of the screen; scroll to it and take a new phone_snapshot", "not_actionable")
         }
         return Located(x, y, node)

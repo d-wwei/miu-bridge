@@ -26,6 +26,15 @@ data class UiNode(
     val handle: Any? = null,
 )
 
+/** A tap pixel in the intersection of [start, end) and [0, limit), or null for an empty intersection. */
+internal fun visiblePixel(start: Int, end: Int, limit: Int, offset: Int = 0): Int? {
+    val low = maxOf(start, 0)
+    val high = minOf(end, limit)
+    if (low >= high) return null
+    val middle = low + (high - low) / 2
+    return (middle.toLong() + offset).coerceIn(low.toLong(), high.toLong() - 1).toInt()
+}
+
 data class UiWindow(val title: String?, val root: UiNode)
 
 /**
@@ -133,23 +142,23 @@ object SnapshotFormatter {
 
         fun visit(node: UiNode, depth: Int, covered: Boolean) {
             if (!node.visible) return
-            val hasArea = node.right > node.left && node.bottom > node.top
+            val x = visiblePixel(node.left, node.right, width)
+            val y = visiblePixel(node.top, node.bottom, height)
+            val hasArea = x != null && y != null
             if (hasArea && node.className.endsWith("ProgressBar")) busy = true
             val actionable = node.clickable || node.longClickable || node.checkable
             val reading = !actionable && !node.editable && !covered
             val own = label(node, if (reading) minOf(MAX_TEXT, maxOf(MAX_LABEL, budget)) else MAX_LABEL)
             val interactive = actionable || node.editable || node.scrollable
-            val show = hasArea && (interactive || (own != null && !covered))
+            val show = interactive || (own != null && !covered)
             var childDepth = depth
             var childCovered = covered
-            if (show) {
+            if (show && x != null && y != null) {
                 if (lines.size - 1 >= maxLines) {
                     omitted++
                 } else {
                     val borrowed = if (own == null && actionable) gatherText(node.children) else null
                     val ref = "e${refs.size + 1}"
-                    val x = (maxOf(node.left, 0) + minOf(node.right, width)) / 2
-                    val y = (maxOf(node.top, 0) + minOf(node.bottom, height)) / 2
                     val name = own ?: borrowed
                     if (reading && own != null && own.length > MAX_LABEL) budget -= own.length
                     val id = node.viewId?.substringAfter(":id/")?.takeIf { it.isNotBlank() }
