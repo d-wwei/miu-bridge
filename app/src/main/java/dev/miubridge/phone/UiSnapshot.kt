@@ -126,9 +126,11 @@ data class UiSnapshot(
  * for: it is given whole up to [MAX_TEXT], within [TEXT_BUDGET] characters for one screen.
  */
 object SnapshotFormatter {
+    private const val LABEL_SEPARATOR = " · "
     private const val MAX_LABEL = 80
     private const val MAX_TEXT = 4000
     private const val TEXT_BUDGET = 12000
+    private val whitespace = Regex("\\s+")
 
     fun format(
         header: String, packageName: String?, windows: List<UiWindow>, width: Int, height: Int, maxLines: Int = 300,
@@ -148,8 +150,10 @@ object SnapshotFormatter {
             if (hasArea && node.className.endsWith("ProgressBar")) busy = true
             val actionable = node.clickable || node.longClickable || node.checkable
             val reading = !actionable && !node.editable && !covered
-            val own = label(node, if (reading) minOf(MAX_TEXT, maxOf(MAX_LABEL, budget)) else MAX_LABEL)
             val interactive = actionable || node.editable || node.scrollable
+            val own = if (hasArea && (interactive || !covered)) {
+                label(node, if (reading) minOf(MAX_TEXT, maxOf(MAX_LABEL, budget)) else MAX_LABEL)
+            } else null
             val show = interactive || (own != null && !covered)
             var childDepth = depth
             var childCovered = covered
@@ -208,14 +212,18 @@ object SnapshotFormatter {
 
     /** Texts of plain (non-interactive) visible descendants, for labelling a clickable container. */
     private fun gatherText(children: List<UiNode>): String? {
-        val parts = mutableListOf<String>()
+        val parts = linkedSetOf<String>()
+        var length = 0
         fun walk(n: UiNode) {
-            if (!n.visible || n.clickable || n.longClickable || n.checkable || n.editable) return
-            label(n)?.let { if (it !in parts) parts += it }
+            // Once truncation is certain, later labels cannot change the displayed prefix.
+            if (length > MAX_LABEL || !n.visible || n.clickable || n.longClickable || n.checkable || n.editable) return
+            label(n)?.let { part ->
+                if (parts.add(part)) length += part.length + (if (parts.size == 1) 0 else LABEL_SEPARATOR.length)
+            }
             n.children.forEach(::walk)
         }
         children.forEach(::walk)
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")?.let(::truncate)
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(LABEL_SEPARATOR)?.let(::truncate)
     }
 
     private fun role(n: UiNode): String {
@@ -236,7 +244,7 @@ object SnapshotFormatter {
     }
 
     private fun clean(s: CharSequence, max: Int = MAX_LABEL): String =
-        truncate(s.toString().replace(Regex("\\s+"), " ").replace('"', '\'').trim(), max)
+        truncate(s.toString().replace(whitespace, " ").replace('"', '\'').trim(), max)
 
     private fun truncate(s: String, max: Int = MAX_LABEL) = if (s.length > max) s.take(max - 1) + "…" else s
 }
