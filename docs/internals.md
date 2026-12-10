@@ -108,9 +108,10 @@ forwards such a body as it is and counts every one as a tool call, since it cann
 
 ## UI and strings
 
-The UI is Jetpack Compose Material 3 (`ui/Theme.kt` holds the palette). All user-facing text lives in
-`tools/strings.py`, one table with English and Chinese side by side; run it to regenerate
-`res/values/strings.xml` and `res/values-zh/strings.xml`.
+The UI is Jetpack Compose Material 3 (`ui/Theme.kt` holds the palette). User-facing strings live in
+`tools/strings.tsv`, with English and Simplified Chinese side by side. Use Android string escapes
+(such as `\n` and `\'`) and literal XML punctuation. Gradle generates both resource files in
+`app/build/generated/miuStrings`. To regenerate them independently, run `python3 tools/strings.py` with JDK 17.
 
 ## On-phone agent models
 

@@ -11,7 +11,21 @@ plugins {
 val keystore = rootProject.file("keystore.properties").takeIf { it.exists() }
     ?.let { file -> Properties().apply { file.inputStream().use { stream -> load(stream) } } }
 
+val stringTools = rootProject.layout.projectDirectory.dir("tools")
+val generatedStrings = layout.buildDirectory.dir("generated/miuStrings")
+val generateStrings by tasks.registering(Exec::class) {
+    val generator = stringTools.file("GenerateStrings.java")
+    val table = stringTools.file("strings.tsv")
+    inputs.files(generator, table)
+    outputs.dir(generatedStrings)
+    commandLine(File(System.getProperty("java.home"), "bin/java"), generator.asFile, table.asFile, generatedStrings.get().asFile)
+}
+
+tasks.named("preBuild") { dependsOn(generateStrings) }
+
 android {
+    sourceSets["main"].res.srcDir(generatedStrings)
+
     namespace = "dev.miubridge"
     compileSdk = 36
     defaultConfig {
