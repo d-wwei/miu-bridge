@@ -46,14 +46,16 @@ class WirelessPairingLiveTest {
     }
 }
 
-/** Only keys created for this run belong to the test. */
+/** Run the key loader on a private copy, including its temporary file during key generation. */
 internal fun <T> withPairingTestKey(path: String?, block: (File) -> T): T {
-    if (path != null) return block(File(path))
+    val supplied = path?.let(::File)
     val directory = Files.createTempDirectory("miu-pair-test")
     val key = directory.resolve("key.pk8")
     try {
+        if (supplied?.exists() == true) Files.copy(supplied.toPath(), key)
         return block(key.toFile())
     } finally {
+        Files.deleteIfExists(directory.resolve("key.pk8.tmp"))
         Files.deleteIfExists(key)
         Files.delete(directory)
     }

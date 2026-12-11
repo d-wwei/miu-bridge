@@ -11,31 +11,33 @@ import org.junit.Test
 class PairingTestKeyTest {
     @Test fun cleanupDependsOnOwnershipEvenWhenThePairingAttemptFails() {
         val random = Random(127)
-        val supplied = Files.createTempFile("pair-test-owner", ".pk8").toFile()
+        val directory = Files.createTempDirectory("pair-test-owner")
+        val supplied = directory.resolve("original.pk8").toFile()
         try {
-            for (ownedByCaller in listOf(true, false)) for (fail in listOf(true, false)) {
+            for (original in listOf(null, false, true)) for (fail in listOf(true, false)) {
                 repeat(16) {
                     val bytes = random.nextBytes(random.nextInt(1, 256))
-                    if (ownedByCaller) supplied.writeBytes(bytes)
+                    if (original == true) supplied.writeBytes(bytes) else Files.deleteIfExists(supplied.toPath())
                     lateinit var used: File
                     val outcome = runCatching {
-                        withPairingTestKey(if (ownedByCaller) supplied.path else null) { key ->
+                        withPairingTestKey(if (original == null) null else supplied.path) { key ->
                             used = key
-                            if (ownedByCaller) assertArrayEquals(bytes, key.readBytes())
-                            else key.writeBytes(bytes)
+                            assertEquals(original == true, key.exists())
+                            if (original == true) assertArrayEquals(bytes, key.readBytes())
+                            key.writeBytes(random.nextBytes(32))
+                            File(key.parentFile, key.name + ".tmp").writeBytes(bytes)
                             if (fail) throw IllegalStateException("fixture failure")
                         }
                     }
                     assertEquals(if (fail) IllegalStateException::class.java else null, outcome.exceptionOrNull()?.javaClass)
-                    if (ownedByCaller) assertArrayEquals(bytes, supplied.readBytes())
-                    else {
-                        assertFalse(used.exists())
-                        assertFalse(used.parentFile.exists())
-                    }
+                    assertEquals(original == true, supplied.exists())
+                    if (original == true) assertArrayEquals(bytes, supplied.readBytes())
+                    assertFalse(used.parentFile.exists())
                 }
             }
         } finally {
-            Files.delete(supplied.toPath())
+            Files.deleteIfExists(supplied.toPath())
+            Files.delete(directory)
         }
     }
 }
