@@ -1,7 +1,6 @@
 package dev.miubridge.server
 
 import android.os.SystemClock
-import android.util.Base64
 import android.util.Log
 import dev.miubridge.core.CommandHandler
 import dev.miubridge.core.CommandResult
@@ -45,8 +44,8 @@ class McpServer(
      * cannot know whether the tap happened; sending it again with the same id gets the first answer
      * back instead of a second tap.
      */
-    private val answered = object : LinkedHashMap<String, Pair<Long, JSONObject>>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, JSONObject>>) = size > REMEMBERED
+    private val answered = object : LinkedHashMap<String, Pair<Long, ToolAnswer>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, ToolAnswer>>) = size > REMEMBERED
     }
     private var socket: ServerSocket? = null
     private var acceptJob: Job? = null
@@ -171,7 +170,7 @@ class McpServer(
             val now = SystemClock.elapsedRealtime()
             requestId?.let { answered[it] }?.takeIf { now - it.first < REMEMBER_MS }?.let {
                 Log.i(TAG, "tool $name repeated; first answer returned")
-                return@withLock JSONObject(it.second.toString()).put("_meta", JSONObject().put("replayed", true))
+                return@withLock it.second.toJson().put("_meta", JSONObject().put("replayed", true))
             }
             dev.miubridge.core.CallTiming.begin()
             val result = withTimeoutOrNull(spec.timeoutMs) {
@@ -181,20 +180,11 @@ class McpServer(
                 }
             } ?: CommandResult.Error("timed out after ${spec.timeoutMs} ms; the action may or may not have happened, take a phone_snapshot before retrying", "timeout")
             Log.i(TAG, "tool $name ${if (result is CommandResult.Ok) "ok" else "error ${(result as CommandResult.Error).code}"}")
-            val answer = when (result) {
-                is CommandResult.Error -> toolError(result.message, result.code)
-                is CommandResult.Ok -> JSONObject().put("content", JSONArray().apply {
-                    put(JSONObject().put("type", "text").put("text", result.payload.toString()))
-                    result.images.forEach {
-                        put(JSONObject().put("type", "image").put("mimeType", "image/jpeg")
-                            .put("data", Base64.encodeToString(it, Base64.NO_WRAP)))
-                    }
-                })
-            }
+            val answer = ToolAnswer.from(result)
             if (requestId != null) answered[requestId] = now to answer
             // Durations only: how long it waited for the call before it, how long the tool took, and the tool's own parts.
             val timing = dev.miubridge.core.CallTiming.into(JSONObject().put("queued_ms", now - asked).put("tool_ms", SystemClock.elapsedRealtime() - now))
-            JSONObject(answer.toString()).put("_meta", JSONObject().put("timing", timing))
+            answer.toJson().put("_meta", JSONObject().put("timing", timing))
         }
     }
 
@@ -209,9 +199,7 @@ class McpServer(
     }
 
     /** The code rides in the text for a model to read and in `structuredContent` for a program to branch on. */
-    private fun toolError(message: String, code: String) = JSONObject().put("isError", true)
-        .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "$message [code: $code]")))
-        .put("structuredContent", JSONObject().put("code", code).put("message", message))
+    private fun toolError(message: String, code: String) = ToolAnswer.from(CommandResult.Error(message, code)).toJson()
 
     private fun rpcResult(id: Any, result: JSONObject) = JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result)
     private fun rpcError(id: Any?, code: Int, message: String) = JSONObject().put("jsonrpc", "2.0")
