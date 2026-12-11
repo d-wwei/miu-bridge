@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.dp
 import dev.miubridge.phone.PhoneState
 import dev.miubridge.phone.WirelessAdb
 import dev.miubridge.server.Account
+import dev.miubridge.server.onRelayLinked
 import dev.miubridge.server.McpServer
 import dev.miubridge.server.RelayClient
 import dev.miubridge.server.Updates
@@ -591,9 +592,8 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(attempt) {
                         if (account.linked) { linking = false; return@LaunchedEffect }
                         linking = true
-                        failed = account.link()
+                        failed = account.link().onRelayLinked(onAccountChanged)
                         linking = false
-                        onAccountChanged()
                     }
                     val details = connectionDetails(lanUrl(), account.mcpUrl, token, account.baseUrl)
                     val copiedGuide = stringResource(R.string.copied_guide)
@@ -897,9 +897,8 @@ class MainActivity : ComponentActivity() {
                         TextButton(enabled = !linking, onClick = {
                             linking = true
                             scope.launch {
-                                account.link()?.let(say)
+                                account.link().onRelayLinked(onAccountChanged)?.let(say)
                                 linking = false
-                                onAccountChanged()
                             }
                         }) { Text(stringResource(R.string.action_turn_on)) }
                     },

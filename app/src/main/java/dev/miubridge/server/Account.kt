@@ -163,3 +163,9 @@ class Account(private val context: Context) {
         val DEFAULT_RELAY_URL: String = HOSTED.first()
     }
 }
+
+/** A link error is shown by the caller. Only a successful registration changes the running bridge's account. */
+internal fun String?.onRelayLinked(onLinked: () -> Unit): String? {
+    if (this == null) onLinked()
+    return this
+}
