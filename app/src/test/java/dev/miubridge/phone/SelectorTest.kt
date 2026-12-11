@@ -69,4 +69,21 @@ class SelectorTest {
             }
         }
     }
+
+    @Test fun presenceAndIndexedResultsAgreeWithFilteringEveryRef() {
+        val random = kotlin.random.Random(4542759)
+        repeat(700) {
+            val refs = (0 until random.nextInt(70)).associate { i ->
+                "e$i" to UiRef(i, i, null, name = if (random.nextBoolean()) "yes" else "no")
+            }
+            val snapshot = UiSnapshot("header", null, refs)
+            val hits = refs.filterValues { it.name == "yes" }.keys.toList()
+            for (n in listOf(null, Int.MIN_VALUE, -hits.size, -2, -1, 0, 1, hits.size - 1, hits.size, Int.MAX_VALUE)) {
+                val selector = Selector.parse("text=yes" + (n?.let { " >> nth=$it" } ?: ""))
+                val expected = if (n == null) hits else listOfNotNull(hits.getOrNull(if (n < 0) hits.size + n else n))
+                assertEquals(expected, selector.matches(snapshot).map { it.key })
+                assertEquals(expected.isNotEmpty(), selector.isPresent(snapshot))
+            }
+        }
+    }
 }

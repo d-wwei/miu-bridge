@@ -19,3 +19,16 @@
 (assert (or (< index (- 2147483648)) (> index 2147483647)
             (distinct (and (<= 0 index) (< index size)) (and (<= (- size) nth) (< nth size)))))
 (check-sat)
+
+; isPresent skips this many matches from the front. A negative nth only asks for
+; the existence of a suffix of length -nth, so its last index need not be found.
+(reset)
+(set-logic QF_LIA)
+(declare-const hits Int)
+(declare-const n Int)
+(assert (and (<= 0 hits 2147483647) (<= (- 2147483648) n 2147483647)))
+(define-fun skipped () Int (ite (< n 0) (- (+ n 1)) n))
+(define-fun selected () Int (ite (< n 0) (+ hits n) n))
+(assert (or (< skipped 0) (> skipped 2147483647)
+            (distinct (< skipped hits) (and (<= 0 selected) (< selected hits)))))
+(check-sat)

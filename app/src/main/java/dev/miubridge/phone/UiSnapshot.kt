@@ -59,9 +59,28 @@ data class UiRef(
 class Selector private constructor(val source: String, private val test: (UiRef) -> Boolean, val nth: Int?) {
     /** The refs of [snapshot] this names, in screen order, after [nth] is applied. */
     fun matches(snapshot: UiSnapshot): List<Map.Entry<String, UiRef>> {
-        val all = snapshot.refs.entries.filter { test(it.value) }
-        val n = nth ?: return all
-        return listOfNotNull(all.getOrNull(if (n < 0) all.size + n else n))
+        val entries = snapshot.refs.entries
+        val n = nth
+        if (n == null) return entries.filter { test(it.value) }
+        if (n >= 0) return listOfNotNull(matchAt(snapshot, n))
+        val all = entries.filter { test(it.value) }
+        return listOfNotNull(all.getOrNull(all.size + n))
+    }
+
+    /** A wait only needs enough matches to know whether its selected index exists. */
+    fun isPresent(snapshot: UiSnapshot): Boolean {
+        val n = nth ?: 0
+        // -1 needs one match, -2 needs two. -(n + 1) also works for Int.MIN_VALUE.
+        return matchAt(snapshot, if (n < 0) -(n + 1) else n) != null
+    }
+
+    private fun matchAt(snapshot: UiSnapshot, index: Int): Map.Entry<String, UiRef>? {
+        if (index >= snapshot.refs.size) return null
+        var remaining = index
+        for (entry in snapshot.refs.entries) {
+            if (test(entry.value) && remaining-- == 0) return entry
+        }
+        return null
     }
 
     companion object {
@@ -122,7 +141,7 @@ internal class PublishedScreen {
     @Volatile var last: UiSnapshot? = null
 
     fun finishWait(observed: UiSnapshot, selector: Selector, gone: Boolean): Boolean {
-        if (selector.matches(observed).isEmpty() != gone) return false
+        if (selector.isPresent(observed) == gone) return false
         last = observed
         return true
     }
