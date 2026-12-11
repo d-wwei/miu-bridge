@@ -42,7 +42,10 @@ internal object PhoneSpecs {
         ),
         "phone_tap" to CommandSpec(
             "Tap an element (`ref`) or a point (`x`, `y`). $RETURNS",
-            optional = mapOf("ref" to ref, "x" to x, "y" to y, "screenshot" to shot),
+            optional = mapOf(
+                "ref" to ref, "x" to x, "y" to y, "screenshot" to shot,
+                "ready_when" to Param("string", "Optional destination selector. Return early if a fresh screen of the same app newly shows it and is not loading; otherwise settle normally."),
+            ),
         ),
         "phone_long_press" to CommandSpec(
             "Long-press an element (`ref`) or a point (`x`, `y`) for about 0.8 s. $RETURNS",

@@ -1184,6 +1184,24 @@ If you call the address with your own HTTP client, send a User-Agent header that
     // ---- more ----
 
     @Composable
+    private fun SettingRow(title: String, body: String?, icon: ImageVector?, onClick: () -> Unit,
+                           trailing: (@Composable () -> Unit)? = null) {
+        ListItem(
+            headlineContent = { Text(title) },
+            supportingContent = body?.let { { Text(it) } },
+            leadingContent = { if (icon != null) Icon(icon, null) else Spacer(Modifier.size(24.dp)) },
+            trailingContent = trailing, colors = clearItem(), modifier = Modifier.clickable(onClick = onClick),
+        )
+    }
+
+    @Composable
+    private fun SwitchSetting(title: Int, body: Int, icon: ImageVector, checked: Boolean, change: (Boolean) -> Unit) {
+        SettingRow(stringResource(title), stringResource(body), icon, { change(!checked) }) {
+            Switch(checked = checked, onCheckedChange = change)
+        }
+    }
+
+    @Composable
     private fun MoreCard(account: Account, say: (String) -> Unit, onAccountChanged: () -> Unit) {
         val app = application as App
         val scope = rememberCoroutineScope()
@@ -1214,38 +1232,13 @@ If you call the address with your own HTTP client, send a User-Agent header that
             app.phone.applyStandby(BridgeService.running.value)
         }
         GroupCard {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.onphone_title)) },
-                supportingContent = { Text(stringResource(R.string.onphone_body)) },
-                leadingContent = { Icon(AppIcons.Sparkle, null) },
-                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                colors = clearItem(),
-                modifier = Modifier.clickable { startActivity(Intent(this@MainActivity, AgentActivity::class.java)) },
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.standby_title)) },
-                supportingContent = { Text(stringResource(R.string.standby_body)) },
-                leadingContent = { Icon(AppIcons.LockOpen, null) },
-                trailingContent = { Switch(checked = standby, onCheckedChange = ::setStandby) },
-                colors = clearItem(),
-                modifier = Modifier.clickable { setStandby(!standby) },
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.pace_title)) },
-                supportingContent = { Text(stringResource(R.string.pace_body)) },
-                leadingContent = { Icon(AppIcons.Pace, null) },
-                trailingContent = { Switch(checked = humanPace, onCheckedChange = ::setHumanPace) },
-                colors = clearItem(),
-                modifier = Modifier.clickable { setHumanPace(!humanPace) },
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.apps_policy_title)) },
-                supportingContent = { Text(policySummary(policyMode, policyBlocked, policyAllowed, installedApps)) },
-                leadingContent = { Icon(AppIcons.Smartphone, null) },
-                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                colors = clearItem(),
-                modifier = Modifier.clickable { policyDialog = true },
-            )
+            val arrow: @Composable () -> Unit = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }
+            SettingRow(stringResource(R.string.onphone_title), stringResource(R.string.onphone_body), AppIcons.Sparkle,
+                { startActivity(Intent(this@MainActivity, AgentActivity::class.java)) }, arrow)
+            SwitchSetting(R.string.standby_title, R.string.standby_body, AppIcons.LockOpen, standby, ::setStandby)
+            SwitchSetting(R.string.pace_title, R.string.pace_body, AppIcons.Pace, humanPace, ::setHumanPace)
+            SettingRow(stringResource(R.string.apps_policy_title), policySummary(policyMode, policyBlocked, policyAllowed, installedApps),
+                AppIcons.Smartphone, { policyDialog = true }, arrow)
             if (policyDialog) AppPolicyDialog(policyMode, policyBlocked, policyAllowed) { saved ->
                 policyDialog = false
                 if (saved != null) {
@@ -1254,40 +1247,16 @@ If you call the address with your own HTTP client, send a User-Agent header that
                     policyMode = saved.first; policyBlocked = saved.second; policyAllowed = saved.third
                 }
             }
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.trace_title)) },
-                supportingContent = { Text(stringResource(R.string.trace_setting_body)) },
-                leadingContent = { Icon(AppIcons.Insights, null) },
-                trailingContent = { Switch(checked = tracing, onCheckedChange = ::setTracing) },
-                colors = clearItem(),
-                modifier = Modifier.clickable { setTracing(!tracing) },
-            )
+            SwitchSetting(R.string.trace_title, R.string.trace_setting_body, AppIcons.Insights, tracing, ::setTracing)
             // What agents wrote, so the owner sees every note that is sent in their name.
             val notes = remember(tracing) { if (tracing) app.traces.notes() else emptyList() }
             if (notes.isNotEmpty()) {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.feedback_count, notes.size)) },
-                    leadingContent = { Spacer(Modifier.size(24.dp)) },
-                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                    colors = clearItem(),
-                    modifier = Modifier.clickable { feedbackDialog = true },
-                )
+                SettingRow(stringResource(R.string.feedback_count, notes.size), null, null, { feedbackDialog = true }, arrow)
             }
             if (feedbackDialog) FeedbackDialog(app.traces.notes()) { feedbackDialog = false }
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.relay_title)) },
-                supportingContent = { Text(if (account.usesDefaultRelay) stringResource(R.string.relay_default) else relayUrl) },
-                leadingContent = { Icon(AppIcons.Cloud, null) },
-                colors = clearItem(),
-                modifier = Modifier.clickable { relayDialog = true },
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.rotate_title)) },
-                supportingContent = { Text(stringResource(R.string.rotate_body)) },
-                leadingContent = { Icon(Icons.Filled.Refresh, null) },
-                colors = clearItem(),
-                modifier = Modifier.clickable { confirmRotate = true },
-            )
+            SettingRow(stringResource(R.string.relay_title), if (account.usesDefaultRelay) stringResource(R.string.relay_default) else relayUrl,
+                AppIcons.Cloud, { relayDialog = true })
+            SettingRow(stringResource(R.string.rotate_title), stringResource(R.string.rotate_body), Icons.Filled.Refresh, { confirmRotate = true })
         }
         if (relayDialog) {
             var draft by remember { mutableStateOf(if (account.usesDefaultRelay) "" else account.baseUrl) }

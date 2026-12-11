@@ -289,19 +289,24 @@ class AgentActivity : ComponentActivity() {
     // ---- empty and model states ----
 
     @Composable
+    private fun WelcomeHeader(title: Int, body: Int, horizontal: androidx.compose.ui.unit.Dp = 0.dp) {
+        Box(Modifier.size(72.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(AppIcons.Sparkle, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Text(stringResource(title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp))
+        Text(
+            stringResource(body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = horizontal).padding(top = 8.dp, bottom = 20.dp),
+        )
+    }
+
+    @Composable
     private fun EmptyState(modifier: Modifier, onExample: (String) -> Unit) {
         Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Box(Modifier.size(72.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(AppIcons.Sparkle, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp))
-            Text(
-                stringResource(R.string.empty_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
-            )
+            WelcomeHeader(R.string.empty_title, R.string.empty_body)
             listOf(R.string.example_1, R.string.example_2, R.string.example_3).forEach { id ->
                 val example = stringResource(id)
                 SuggestionChip(onClick = { onExample(example) }, label = { Text(example) })
@@ -312,17 +317,7 @@ class AgentActivity : ComponentActivity() {
     @Composable
     private fun ModelPrompt(onSetUp: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(72.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(AppIcons.Sparkle, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            Text(stringResource(R.string.model_setup_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp))
-            Text(
-                stringResource(R.string.model_setup_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp, bottom = 20.dp, start = 16.dp, end = 16.dp),
-            )
+            WelcomeHeader(R.string.model_setup_title, R.string.model_setup_body, 16.dp)
             Button(onClick = onSetUp) { Text(stringResource(R.string.model_setup_action)) }
         }
     }

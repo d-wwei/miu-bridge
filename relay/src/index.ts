@@ -25,6 +25,8 @@
  *   https  /d/<deviceId>/mcp      MCP clients, header `Authorization: Bearer <token>` (checked by the phone)
  */
 
+import { DEVICE_ID, HARDWARE_ID, MAX_PENDING, REQUEST_TIMEOUT_MS, MAX_BODY, MAX_NEW_PHONES_PER_DAY, KEEPALIVE_MS,
+  keepaliveMs, toolCall, quotaExceeded } from "../selfhost/protocol.mjs";
 // @ts-expect-error imported as text (see wrangler.toml rules)
 import sdkPython from "../../sdk/miu_bridge.py";
 // @ts-expect-error imported as text
@@ -51,12 +53,6 @@ export interface Env {
 }
 
 const HOSTED_ORIGIN = "https://phone.jinshang.ai";
-const DEVICE_ID = /^[A-Za-z0-9_-]{22,64}$/;
-const MAX_PENDING = 32; // requests waiting on one phone; it runs one at a time
-const REQUEST_TIMEOUT_MS = 10 * 60_000; // tool calls can wait for the owner (handoff)
-const MAX_BODY = 1 << 20;
-const MAX_NEW_PHONES_PER_DAY = 30; // from one address; carrier networks put many owners behind one
-const HARDWARE_ID = /^[A-Za-z0-9_-]{32,64}$/;
 const MAX_TRACE_EVENTS = 200; // per request
 const MAX_FEEDBACK_NOTES = 20; // per request
 const MAX_FEEDBACK_CHARS = 1000; // per field
@@ -251,19 +247,6 @@ async function device(request: Request, env: Env, id: string, kind: "connect" | 
   return traced;
 }
 
-/** The JSON-RPC id of a tools/call request, or null for anything else. */
-function toolCall(body: string): { id: unknown; sealed?: boolean } | null {
-  // End-to-end encrypted: nothing in it can be read here, so every such request counts as a call.
-  if (body.startsWith("e1.")) return { id: null, sealed: true };
-  if (!body.includes("tools/call")) return null;
-  try {
-    const v = JSON.parse(body);
-    return v && typeof v === "object" && v.method === "tools/call" ? { id: v.id ?? null } : null;
-  } catch {
-    return null;
-  }
-}
-
 type Usage = { month: string; used: number; limit: number };
 
 /** What a phone has used this month. */
@@ -277,31 +260,9 @@ function month(now = new Date()): string {
   return now.toISOString().slice(0, 7);
 }
 
-/**
- * Over the allowance: answered as a failed tool call, in the same shape the phone uses for its own
- * errors, so a model reads the reason and an SDK gets the code, instead of a transport error.
- */
-function quotaExceeded(id: unknown, usage: Usage): Response {
-  const message = `This phone has used its ${usage.limit} remote tool calls for ${usage.month}. ` +
-    "Agents on the phone's own Wi-Fi are not limited; remote use continues next month.";
-  return json(200, {
-    jsonrpc: "2.0",
-    id,
-    result: {
-      isError: true,
-      content: [{ type: "text", text: `${message} [code: quota_exceeded]` }],
-      structuredContent: { code: "quota_exceeded", message, used: usage.used, limit: usage.limit, month: usage.month },
-    },
-  });
-}
-
 type Pending = { resolve: (r: Response) => void; timer: ReturnType<typeof setTimeout> };
 type CachedUsage = Usage & { at: number };
 const USAGE_REFRESH_MS = 5 * 60_000;
-// A quiet link was measured to die, silently, between 240 and 260 s on a home line; this leaves half of that.
-const KEEPALIVE_MS = 120_000;
-/** A phone may ask for another keepalive interval, to find the longest its network lets a quiet link live. */
-const KEEPALIVE_RANGE_S = [30, 900];
 
 /** One per device. Only the Worker reaches it, after checking the device exists (and its key on connect). */
 export class Phone implements DurableObject {
@@ -333,7 +294,7 @@ export class Phone implements DurableObject {
     this.state.waitUntil(this.state.storage.delete(["usage", "owner"]));
     // From here on the relay keeps the link open, so the phone can sleep between requests.
     const asked = Number(request.headers.get("X-Relay-Keepalive") || 0);
-    const every = asked ? Math.min(Math.max(asked, KEEPALIVE_RANGE_S[0]), KEEPALIVE_RANGE_S[1]) * 1000 : KEEPALIVE_MS;
+    const every = keepaliveMs(asked);
     // Only an interval the phone asked for is remembered; the rest follow the relay's own.
     this.state.waitUntil(Promise.all([
       asked ? this.state.storage.put("keepalive_ms", every) : this.state.storage.delete("keepalive_ms"),
@@ -386,7 +347,7 @@ export class Phone implements DurableObject {
       const usage = await this.usage(device);
       if (usage.used >= usage.limit) {
         // An encrypted request cannot be answered in kind from here: the status says it instead.
-        return rpc.sealed ? json(402, { error: "this phone has used its remote tool calls for this month", code: "quota_exceeded" }) : quotaExceeded(rpc.id, usage);
+        return json(...quotaExceeded(rpc, usage));
       }
     }
     const ready = Date.now();

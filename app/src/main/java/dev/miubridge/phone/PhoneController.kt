@@ -296,7 +296,11 @@ class PhoneController(private val context: Context) : CommandHandler {
         "phone_launch" -> launch(params.str("package"))
         "phone_snapshot" -> CommandResult.Ok(snapshot(null))
         "phone_screenshot" -> screenshot()
-        "phone_tap" -> point(params).let { (x, y) -> act("tapped $x,$y") { it.call("tap", xy(x, y)) } }
+        "phone_tap" -> {
+            val readyWhen = params.optString("ready_when").takeIf { it.isNotBlank() }?.let(::selector)
+            val (x, y) = point(params)
+            act("tapped $x,$y", readyWhen) { it.call("tap", xy(x, y)) }
+        }
         "phone_long_press" -> point(params).let { (x, y) ->
             act("long-pressed $x,$y") { it.call("long_press", xy(x, y).put("ms", 800)) }
         }
@@ -571,11 +575,22 @@ class PhoneController(private val context: Context) : CommandHandler {
     // --- shared steps ---
 
     /** Runs a helper action, waits for the display to settle, and returns the new snapshot. */
-    private suspend fun act(done: String, action: (HelperClient) -> Unit): CommandResult {
-        requireScreen()
+    private suspend fun act(done: String, readyWhen: Selector? = null, action: (HelperClient) -> Unit): CommandResult {
+        val display = requireScreen()
         val before = published.last
+        val reader = ScreenReaderService.current.value
+        val source = if (readyWhen != null && reader != null) withContext(Dispatchers.IO) {
+            reader.snapshot(display.id, display.width, display.height)
+        } else null
         CallTiming.measure("action_ms") { withHelper(action) }
-        val after = CallTiming.measure("settle_ms") { settled(before) }
+        val after = CallTiming.measure("settle_ms") {
+            settled(before) {
+                if (readyWhen == null || source == null || reader == null || screen !== display ||
+                    ScreenReaderService.current.value !== reader) null
+                else withContext(Dispatchers.IO) { reader.snapshot(display.id, display.width, display.height) }
+                    .takeIf { readyWhen.confirmsAppearance(source, it) }
+            }
+        }
         return CommandResult.Ok(CallTiming.measure("read_ms") { snapshot(done, after) })
     }
 
@@ -587,8 +602,12 @@ class PhoneController(private val context: Context) : CommandHandler {
      * progress indicator that was not there before is showing, which is waited out. Null when the
      * element tree cannot be read.
      */
-    private suspend fun settled(before: UiSnapshot?): UiSnapshot? {
-        settle()
+    private suspend fun settled(before: UiSnapshot?, destination: suspend () -> UiSnapshot? = { null }): UiSnapshot? {
+        val confirmed = settle(destination)
+        if (confirmed != null) {
+            stillLoading = false
+            return confirmed
+        }
         val s = screen ?: return null
         val svc = ScreenReaderService.current.value ?: return null
         val start = SystemClock.elapsedRealtime()
@@ -625,21 +644,28 @@ class PhoneController(private val context: Context) : CommandHandler {
      * 300 ms without events, and through window transitions that briefly leave it with no window;
      * never longer than ~3 s.
      */
-    private suspend fun settle() {
-        val svc = ScreenReaderService.current.value ?: return delay(800)
-        val display = screen?.id ?: return
+    private suspend fun settle(destination: suspend () -> UiSnapshot? = { null }): UiSnapshot? {
+        val svc = ScreenReaderService.current.value ?: run { delay(800); return null }
+        val display = screen?.id ?: return null
         val hadWindows = svc.hasWindows(display)
         val start = SystemClock.uptimeMillis()
         delay(100)
         while (true) {
+            destination()?.let { return it }
             val now = SystemClock.uptimeMillis()
             val last = svc.lastEventAt
             val changed = last >= start
-            if (now - start >= 3_000) return
+            if (now - start >= 3_000) return null
             val quiet = (changed && now - last >= 300) || (!changed && now - start >= 1_000)
-            if (quiet && (!hadWindows || svc.hasWindows(display))) return
+            if (quiet && (!hadWindows || svc.hasWindows(display))) return null
             delay(50)
         }
+    }
+
+    private fun selector(target: String): Selector = try {
+        Selector.parse(target)
+    } catch (e: IllegalArgumentException) {
+        throw BadRequest(e.message ?: "bad selector")
     }
 
     private suspend fun point(p: JSONObject): Pair<Int, Int> {
@@ -669,6 +695,7 @@ class PhoneController(private val context: Context) : CommandHandler {
         fun describe(key: String, r: UiRef) = "[$key] ${r.role}" + (r.name?.let { " \"$it\"" } ?: "") + (r.id?.let { " #$it" } ?: "")
 
         val key = Selector.refKey(target)
+        var firstWaitMs = STABLE_MS
         val entry: UiRef = if (key != null) {
             val before = published.last ?: throw BadRequest("unknown ref $target; refs come from the latest snapshot, call phone_snapshot", "not_found")
             val known = before.refs[key] ?: throw BadRequest("unknown ref $target; refs come from the latest snapshot, call phone_snapshot", "not_found")
@@ -679,8 +706,16 @@ class PhoneController(private val context: Context) : CommandHandler {
             val node = known.handle as? AccessibilityNodeInfo
             val kept = node?.let { h -> now.refs.values.firstOrNull { it.handle == h } }
                 ?.takeIf { it.sameElementAs(known) && (wasOneOf == 1 || (it.x == known.x && it.y == known.y)) }
-            if (kept != null) kept
-            else {
+            if (kept != null) {
+                // Both handles describe the same live element. Credit only the quiet interval
+                // between equal bounds, then refresh the node again before choosing a pixel.
+                val oldBox = Rect().also(node!!::getBoundsInScreen)
+                val newBox = Rect().also((kept.handle as AccessibilityNodeInfo)::getBoundsInScreen)
+                if (oldBox == newBox && before.packageName == now.packageName) {
+                    firstWaitMs = remainingStableWait(before.observedAt, SystemClock.uptimeMillis(), svc.lastEventAt)
+                }
+                kept
+            } else {
                 // The node now shows something else, or the app replaced it. Its role, name and id are
                 // what is left to recognise it by, and only when nothing else on the screen shares them.
                 val same = now.refs.values.filter { it.sameElementAs(known) }
@@ -691,7 +726,7 @@ class PhoneController(private val context: Context) : CommandHandler {
                 }
             }
         } else {
-            val selector = try { Selector.parse(target) } catch (e: IllegalArgumentException) { throw BadRequest(e.message ?: "bad selector") }
+            val selector = selector(target)
             val deadline = SystemClock.elapsedRealtime() + timeoutMs
             var found: UiRef? = null
             while (found == null) {
@@ -713,15 +748,9 @@ class PhoneController(private val context: Context) : CommandHandler {
 
         val node = entry.handle as? AccessibilityNodeInfo ?: return Located(entry.x, entry.y, null)
         fun box() = Rect().also(node::getBoundsInScreen)
-        var rect = box()
-        // Wait for it to stop moving (a list still loading, an animation), up to about a second.
-        for (i in 0 until 8) {
-            delay(120)
-            if (!withContext(Dispatchers.IO) { node.refresh() }) break
-            val next = box()
-            if (next == rect) break
-            rect = next
-        }
+        val rect = stableBounds(box(), firstWaitMs, { delay(it) }) {
+            withContext(Dispatchers.IO) { if (node.refresh()) box() else null }
+        } ?: throw BadRequest("that element disappeared or kept moving; take a new phone_snapshot", "not_actionable")
         fun offset() = if (varyPoint) (-3..3).random() else 0
         val x = visiblePixel(rect.left, rect.right, s.width, offset())
         val y = visiblePixel(rect.top, rect.bottom, s.height, offset())
@@ -742,7 +771,7 @@ class PhoneController(private val context: Context) : CommandHandler {
             else -> throw BadRequest("state must be visible or gone")
         }
         val timeout = p.optLong("timeout_ms", 5_000).coerceIn(200, 20_000)
-        val selector = try { Selector.parse(target) } catch (e: IllegalArgumentException) { throw BadRequest(e.message ?: "bad selector") }
+        val selector = selector(target)
         val deadline = SystemClock.elapsedRealtime() + timeout
         while (true) {
             val snap = withContext(Dispatchers.IO) { svc.snapshot(s.id, s.width, s.height) }

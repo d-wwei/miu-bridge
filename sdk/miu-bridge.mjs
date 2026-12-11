@@ -227,7 +227,11 @@ export class Phone {
   launch(pkg, opts) { return this.#screen("phone_launch", { package: pkg }, opts); }
   openUrl(url, opts) { return this.#screen("phone_open_url", { url }, opts); }
   /** Taps an element (a ref or selector string) or a point ({x, y} in display pixels). */
-  tap(target, opts) { return this.#screen("phone_tap", typeof target === "string" ? { ref: target } : target, opts); }
+  tap(target, opts) {
+    const args = typeof target === "string" ? { ref: target } : { ...target };
+    if (opts?.readyWhen) args.ready_when = opts.readyWhen;
+    return this.#screen("phone_tap", args, opts);
+  }
   longPress(target, opts) { return this.#screen("phone_long_press", typeof target === "string" ? { ref: target } : target, opts); }
   /** A direction ("up" shows what is further down) or {x1, y1, x2, y2, duration_ms}. */
   swipe(how, opts) { return this.#screen("phone_swipe", typeof how === "string" ? { direction: how } : how, opts); }

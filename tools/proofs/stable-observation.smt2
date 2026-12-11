@@ -1,0 +1,11 @@
+(set-logic QF_LIA)
+(declare-const seen Int)
+(declare-const now Int)
+(declare-const event Int)
+(define-fun age () Int (- now seen))
+(define-fun usable () Bool (and (> seen 0) (> seen event) (<= 0 age) (<= age 240)))
+(define-fun waitMs () Int (ite usable (ite (< age 120) (- 120 age) 0) 120))
+; No credit from stale, future, or event-invalidated observations. Credited samples span at least 120 ms.
+(assert (or (< waitMs 0) (> waitMs 120) (and (not usable) (< waitMs 120))
+            (and usable (< (+ age waitMs) 120))))
+(check-sat)

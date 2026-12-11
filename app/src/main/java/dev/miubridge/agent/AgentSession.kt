@@ -296,10 +296,7 @@ class AgentSession(private val app: App) {
 
         override fun json(): JSONArray = JSONArray().apply {
             specs.forEach { (name, spec) ->
-                val props = JSONObject()
-                (spec.required + spec.optional).forEach { (k, p) -> props.put(k, JSONObject().put("type", p.type).put("description", p.description)) }
-                put(JSONObject().put("type", "function").put("function", JSONObject().put("name", name).put("description", spec.description)
-                    .put("parameters", JSONObject().put("type", "object").put("properties", props).put("required", JSONArray(spec.required.keys.toList())))))
+                put(JSONObject().put("type", "function").put("function", spec.schema(name, "parameters")))
             }
         }
 

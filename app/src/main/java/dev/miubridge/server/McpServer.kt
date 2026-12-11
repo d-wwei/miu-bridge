@@ -4,7 +4,6 @@ import android.os.SystemClock
 import android.util.Log
 import dev.miubridge.core.CommandHandler
 import dev.miubridge.core.CommandResult
-import dev.miubridge.core.CommandSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -81,7 +80,7 @@ class McpServer(
     private suspend fun serve(client: Socket) = client.use { s ->
         s.soTimeout = 30_000
         val input = BufferedInputStream(s.getInputStream())
-        val out = s.getOutputStream()
+        val out = s.getOutputStream().buffered()
         while (true) {
             val request = try { readRequest(input) } catch (e: SocketTimeoutException) { null } catch (e: Exception) { null } ?: return
             val keepAlive = !request.headers["connection"].equals("close", ignoreCase = true)
@@ -149,7 +148,7 @@ class McpServer(
                 .put("instructions", handler.guideMarkdown()))
             "ping" -> rpcResult(id, JSONObject())
             "tools/list" -> rpcResult(id, JSONObject().put("tools", JSONArray().apply {
-                handler.specs().forEach { (name, spec) -> put(toolJson(name, spec)) }
+                handler.specs().forEach { (name, spec) -> put(spec.schema(name, "inputSchema")) }
             }))
             "tools/call" -> rpcResult(id, callTool(params))
             else -> rpcError(id, -32601, "method not found")
@@ -186,16 +185,6 @@ class McpServer(
             val timing = dev.miubridge.core.CallTiming.into(JSONObject().put("queued_ms", now - asked).put("tool_ms", SystemClock.elapsedRealtime() - now))
             answer.toJson().put("_meta", JSONObject().put("timing", timing))
         }
-    }
-
-    private fun toolJson(name: String, spec: CommandSpec): JSONObject {
-        val props = JSONObject()
-        (spec.required + spec.optional).forEach { (k, p) ->
-            props.put(k, JSONObject().put("type", p.type).put("description", p.description))
-        }
-        return JSONObject().put("name", name).put("description", spec.description).put("inputSchema",
-            JSONObject().put("type", "object").put("properties", props)
-                .put("required", JSONArray(spec.required.keys.toList())))
     }
 
     /** The code rides in the text for a model to read and in `structuredContent` for a program to branch on. */

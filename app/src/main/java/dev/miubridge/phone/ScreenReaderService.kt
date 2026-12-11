@@ -114,6 +114,7 @@ class ScreenReaderService : AccessibilityService() {
         val header = "display #$display ${width}x$height" + (pkg?.let { " · app $it" } ?: "")
         // A window with no readable root is an open app whose tree is hidden, not an empty display.
         return SnapshotFormatter.format(header, pkg, trees, width, height, unreadable = trees.isEmpty() && windows.isNotEmpty())
+            .copy(observedAt = SystemClock.uptimeMillis())
     }
 
     /** The app in front on [display], without reading its tree. */

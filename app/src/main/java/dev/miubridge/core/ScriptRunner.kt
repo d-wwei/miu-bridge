@@ -196,7 +196,11 @@ class ScriptRunner(private val context: Context, private val tools: CommandHandl
               },
               launch: function (pkg, opts) { return __screen(call('phone_launch', __opts({package: pkg}, opts))); },
               openUrl: function (url, opts) { return __screen(call('phone_open_url', __opts({url: url}, opts))); },
-              tap: function (target, opts) { return __screen(call('phone_tap', __opts(__target(target), opts))); },
+              tap: function (target, opts) {
+                var args = __opts(Object.assign({}, __target(target)), opts);
+                if (opts && opts.readyWhen) args.ready_when = opts.readyWhen;
+                return __screen(call('phone_tap', args));
+              },
               longPress: function (target, opts) { return __screen(call('phone_long_press', __opts(__target(target), opts))); },
               swipe: function (how, opts) { return __screen(call('phone_swipe', __opts(typeof how === 'string' ? {direction: how} : (how || {}), opts))); },
               type: function (text, target, opts) { return __screen(call('phone_type', __opts(target ? {text: text, ref: target} : {text: text}, opts))); },

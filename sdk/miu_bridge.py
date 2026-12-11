@@ -313,9 +313,9 @@ class Phone:
     def open_url(self, url, screenshot=False):
         return self._screen("phone_open_url", url=url, screenshot=screenshot)
 
-    def tap(self, target=None, x=None, y=None, screenshot=False):
+    def tap(self, target=None, x=None, y=None, screenshot=False, ready_when=None):
         """Taps an element (ref or selector) or a point in display pixels."""
-        return self._screen("phone_tap", ref=target, x=x, y=y, screenshot=screenshot)
+        return self._screen("phone_tap", ref=target, x=x, y=y, screenshot=screenshot, ready_when=ready_when)
 
     def long_press(self, target=None, x=None, y=None, screenshot=False):
         return self._screen("phone_long_press", ref=target, x=x, y=y, screenshot=screenshot)

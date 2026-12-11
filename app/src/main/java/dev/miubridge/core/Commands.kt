@@ -1,5 +1,6 @@
 package dev.miubridge.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** One parameter of a command, as an agent sees it in the tool's schema. */
@@ -11,7 +12,16 @@ data class CommandSpec(
     val required: Map<String, Param> = emptyMap(),
     val optional: Map<String, Param> = emptyMap(),
     val timeoutMs: Long = 30_000,
-)
+) {
+    fun schema(name: String, parametersKey: String): JSONObject {
+        val properties = JSONObject()
+        for ((key, param) in required + optional) {
+            properties.put(key, JSONObject().put("type", param.type).put("description", param.description))
+        }
+        val parameters = JSONObject().put("type", "object").put("properties", properties).put("required", JSONArray(required.keys.toList()))
+        return JSONObject().put("name", name).put("description", description).put(parametersKey, parameters)
+    }
+}
 
 sealed class CommandResult {
     /** Success. [images] are JPEG bytes returned beside the payload (MCP image content). */

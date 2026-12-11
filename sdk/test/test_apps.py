@@ -27,3 +27,10 @@ class ScreenTest(unittest.TestCase):
             for heading in [f'-- window 2 "target [e{i + 100}]"', f'other [e{i + 100}] target']:
                 screen = Screen({"snapshot": f'header\n{heading}\n  [e{i}] button "target"'})
                 self.assertEqual(screen.find("target"), f"e{i}")
+
+    def test_tap_forwards_the_destination_with_the_original_arguments(self):
+        phone = Phone("http://localhost/mcp", "fixture")
+        phone.call = Mock(return_value=({}, []))
+        for hint in [None, "id=back", "role=button >> nth=-1"]:
+            phone.tap("e8", screenshot=True, ready_when=hint)
+            phone.call.assert_called_with("phone_tap", ref="e8", x=None, y=None, screenshot=True, ready_when=hint)

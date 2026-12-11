@@ -74,6 +74,11 @@ class Selector private constructor(val source: String, private val test: (UiRef)
         return matchAt(snapshot, if (n < 0) -(n + 1) else n) != null
     }
 
+    /** An explicitly named destination must newly appear in a readable, non-loading screen of the same app. */
+    fun confirmsAppearance(before: UiSnapshot, after: UiSnapshot): Boolean =
+        before.packageName != null && before.packageName == after.packageName &&
+            !before.unreadable && !after.unreadable && !after.busy && !isPresent(before) && isPresent(after)
+
     private fun matchAt(snapshot: UiSnapshot, index: Int): Map.Entry<String, UiRef>? {
         if (index >= snapshot.refs.size) return null
         var remaining = index
@@ -134,7 +139,29 @@ data class UiSnapshot(
     val unreadable: Boolean = false,
     /** A progress indicator is showing: the screen is still loading and is about to change. */
     val busy: Boolean = false,
+    val observedAt: Long = 0,
 )
+
+internal const val STABLE_MS = 120L
+
+/** Reuse only recent observations of this element. Events since the earlier read restart the check. */
+internal fun remainingStableWait(observedAt: Long, now: Long, lastEventAt: Long): Long {
+    if (observedAt <= 0 || observedAt <= lastEventAt || observedAt > now) return STABLE_MS
+    val age = now - observedAt
+    return if (age > 2 * STABLE_MS) STABLE_MS else (STABLE_MS - age).coerceAtLeast(0)
+}
+
+/** A live ref is actionable only after two equal observations. A detached or continuously moving ref has no tap point. */
+internal suspend fun <T : Any> stableBounds(initial: T, firstWait: Long, wait: suspend (Long) -> Unit, read: suspend () -> T?): T? {
+    var previous = initial
+    repeat(8) { attempt ->
+        wait(if (attempt == 0) firstWait else STABLE_MS)
+        val current = read() ?: return null
+        if (current == previous) return current
+        previous = current
+    }
+    return null
+}
 
 /** Numbered refs belong to the last snapshot returned to the caller. */
 internal class PublishedScreen {

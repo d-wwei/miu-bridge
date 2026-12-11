@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { test } from "node:test";
-import { Screen } from "../miu-bridge.mjs";
+import { Phone, Screen } from "../miu-bridge.mjs";
 
 // Run the same prelude ScriptRunner passes to Android's WebView.
 const runner = fs.readFileSync(new URL("../../app/src/main/java/dev/miubridge/core/ScriptRunner.kt", import.meta.url), "utf8");
@@ -42,5 +42,26 @@ test("on-phone batch lookup reads the inventory once and preserves missing and r
     const result = JSON.parse(vm.runInContext("JSON.stringify(phone.appsByPackage(names))", sandbox));
     assert.deepEqual(result, sandbox.names.map(n => n === "p" ? apps[0] : null));
     assert.equal(calls, i ? 1 : 0);
+  }
+});
+
+test("host and on-phone taps forward destination hints and preserve coordinate inputs", async () => {
+  for (const target of ["e1", Object.freeze({ x: 13, y: 17 })]) {
+    for (const opts of [undefined, { screenshot: true }, { readyWhen: "id=back", screenshot: true }]) {
+      const expected = typeof target === "string" ? { ref: target } : { ...target };
+      if (opts?.screenshot) expected.screenshot = true;
+      if (opts?.readyWhen) expected.ready_when = opts.readyWhen;
+      const check = (name, args) => {
+        assert.equal(name, "phone_tap");
+        assert.deepEqual(args, expected);
+      };
+      const host = new Phone({ transport: async (name, args) => { check(name, args); return { data: {} }; } });
+      await host.tap(target, opts);
+      Object.assign(sandbox, { target, opts, __pb: { call(name, json) {
+        check(name, JSON.parse(json));
+        return JSON.stringify({ ok: true, result: {} });
+      } } });
+      vm.runInContext("phone.tap(target, opts)", sandbox);
+    }
   }
 });

@@ -14,6 +14,8 @@
  * caller's address in X-Forwarded-For. A phone has one connection, to this one process, so there is
  * nothing to coordinate: who is connected lives in memory, the rest in SQLite.
  */
+import { DEVICE_ID, HARDWARE_ID, MAX_PENDING, REQUEST_TIMEOUT_MS, MAX_BODY, MAX_NEW_PHONES_PER_DAY,
+  keepaliveMs, toolCall, quotaExceeded } from "./protocol.mjs";
 import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -30,15 +32,7 @@ const UPSTREAM = process.env.UPSTREAM ?? "https://phone.jinshang.ai";
 const MONTHLY_CALLS = Number(process.env.MONTHLY_CALLS ?? 1000);
 const SDK_DIR = process.env.SDK_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "sdk");
 
-const DEVICE_ID = /^[A-Za-z0-9_-]{22,64}$/;
-const HARDWARE_ID = /^[A-Za-z0-9_-]{32,64}$/;
-const MAX_PENDING = 32; // requests waiting on one phone; it runs one at a time
-const REQUEST_TIMEOUT_MS = 10 * 60_000; // tool calls can wait for the owner (handoff)
-const MAX_BODY = 1 << 20;
-const MAX_NEW_PHONES_PER_DAY = 30; // from one address; carrier networks put many owners behind one
 const REGISTERS_PER_MINUTE = 10; // from one address
-const KEEPALIVE_MS = 120_000;
-const KEEPALIVE_RANGE_S = [30, 900];
 const SDK = { "/sdk": "README.md", "/sdk/": "README.md", "/sdk/README.md": "README.md", "/sdk/miu_bridge.py": "miu_bridge.py", "/sdk/miu-bridge.mjs": "miu-bridge.mjs" };
 const SDK_TYPES = { ".md": "text/markdown; charset=utf-8", ".py": "text/x-python; charset=utf-8", ".mjs": "text/javascript; charset=utf-8" };
 
@@ -102,26 +96,6 @@ function read(req, limit = MAX_BODY) {
 function usageOf(deviceId) {
   const row = db.prepare("SELECT calls FROM device_usage WHERE device_id = ? AND month = ?").get(deviceId, month());
   return { month: month(), used: row?.calls ?? 0, limit: MONTHLY_CALLS || null };
-}
-
-/** The JSON-RPC id of a request that counts as a tool call, or null for anything else. */
-function toolCall(body) {
-  // End-to-end encrypted: nothing in it can be read here, so every such request counts as a call.
-  if (body.startsWith("e1.")) return { id: null, sealed: true };
-  if (!body.includes("tools/call")) return null;
-  try {
-    const v = JSON.parse(body);
-    return v && typeof v === "object" && v.method === "tools/call" ? { id: v.id ?? null } : null;
-  } catch { return null; }
-}
-
-function quotaExceeded(rpc, usage) {
-  const message = `This phone has used its ${usage.limit} remote tool calls for ${usage.month}. ` +
-    "Agents on the phone's own Wi-Fi are not limited; remote use continues next month.";
-  // An encrypted request cannot be answered in kind from here: the status says it instead.
-  if (rpc.sealed) return [402, { error: "this phone has used its remote tool calls for this month", code: "quota_exceeded" }];
-  return [200, { jsonrpc: "2.0", id: rpc.id, result: { isError: true, content: [{ type: "text", text: `${message} [code: quota_exceeded]` }],
-    structuredContent: { code: "quota_exceeded", message, used: usage.used, limit: usage.limit, month: usage.month } } }];
 }
 
 async function register(req, res) {
@@ -258,7 +232,7 @@ function attach(ws, id, asked) {
   // The keepalive: a byte to the phone often enough that the network in between does not close an
   // idle link. It comes from this side because a sleeping phone's own timers do not run, while a
   // packet arriving wakes it.
-  const every = asked ? Math.min(Math.max(asked, KEEPALIVE_RANGE_S[0]), KEEPALIVE_RANGE_S[1]) * 1000 : KEEPALIVE_MS;
+  const every = keepaliveMs(asked);
   const keepalive = setInterval(() => { try { ws.send("k"); } catch { /* closing */ } }, every);
   ws.on("message", (data, binary) => {
     if (binary) return;

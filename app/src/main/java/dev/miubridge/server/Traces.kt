@@ -81,19 +81,14 @@ class Traces(private val context: Context, private val account: Account) : Feedb
             (0 until notes.length()).map { notes.getJSONObject(it) }.filter { !it.optBoolean("sent") }
         }
         if (pending.isEmpty()) return
-        val body = JSONObject().put("install", install).put("app", BuildConfig.VERSION_NAME)
-            .put("sdk", Build.VERSION.SDK_INT).put("brand", Build.MANUFACTURER.take(40))
-            .put("notes", JSONArray(pending.map {
-                JSONObject().put("t", it.getLong("at") / 60_000).put("expected", it.getString("expected"))
-                    .put("happened", it.getString("happened")).put("recent", it.getJSONArray("recent"))
-            }))
-        val sent = runCatching {
-            http.newCall(
-                Request.Builder().url("${account.baseUrl}/api/feedback")
-                    .post(body.toString().toRequestBody("application/json".toMediaType())).build(),
-            ).execute().use { it.isSuccessful }
-        }.getOrDefault(false)
-        if (!sent) { Log.i(TAG, "feedback upload failed; ${pending.size} notes kept"); return }
+        val reports = pending.map {
+            JSONObject().put("t", it.getLong("at") / 60_000).put("expected", it.getString("expected"))
+                .put("happened", it.getString("happened")).put("recent", it.getJSONArray("recent"))
+        }
+        if (!upload("feedback", install, "notes", reports)) {
+            Log.i(TAG, "feedback upload failed; ${pending.size} notes kept")
+            return
+        }
         val done = pending.map { it.getLong("at") }.toSet()
         synchronized(prefs) {
             val notes = storedNotes()
@@ -159,15 +154,7 @@ class Traces(private val context: Context, private val account: Account) : Feedb
         if (!enabled) return
         val batch = synchronized(buffer) { buffer.take(BATCH).also { buffer.subList(0, it.size).clear() } }
         if (batch.isEmpty()) return
-        val body = JSONObject().put("install", install).put("app", BuildConfig.VERSION_NAME)
-            .put("sdk", Build.VERSION.SDK_INT).put("brand", Build.MANUFACTURER.take(40)).put("events", JSONArray(batch))
-        val sent = runCatching {
-            http.newCall(
-                Request.Builder().url("${account.baseUrl}/api/trace")
-                    .post(body.toString().toRequestBody("application/json".toMediaType())).build(),
-            ).execute().use { it.isSuccessful }
-        }.getOrDefault(false)
-        if (!sent) {
+        if (!upload("trace", install, "events", batch)) {
             // Keep them for the next try, ahead of anything newer, within the buffer's bound.
             synchronized(buffer) {
                 buffer.addAll(0, batch)
@@ -176,6 +163,14 @@ class Traces(private val context: Context, private val account: Account) : Feedb
             Log.i(TAG, "trace upload failed; ${batch.size} events kept")
         }
     }
+
+    private fun upload(route: String, install: String, field: String, items: List<JSONObject>) = runCatching {
+        val body = JSONObject().put("install", install).put("app", BuildConfig.VERSION_NAME)
+            .put("sdk", Build.VERSION.SDK_INT).put("brand", Build.MANUFACTURER.take(40)).put(field, JSONArray(items))
+        val request = Request.Builder().url("${account.baseUrl}/api/$route")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        http.newCall(request).execute().use { it.isSuccessful }
+    }.getOrDefault(false)
 
     companion object {
         private const val TAG = "Traces"

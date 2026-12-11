@@ -47,7 +47,7 @@ console.log(screen.texts());
 | `open_url(url)` | `openUrl(url)` | Open a link with the app that handles it. |
 | `snapshot(screenshot=True)` | `snapshot({screenshot: true})` | The current screen as text, and its picture in the same call. |
 | `screenshot()` | `screenshot()` | A JPEG; `.save(path)`, `.scale`. |
-| `tap(target)` / `tap(x=, y=)` | `tap(target)` / `tap({x, y})` | Tap an element or a point. |
+| `tap(target)` / `tap(x=, y=)` | `tap(target)` / `tap({x, y})` | Tap an element or a point. Pass an optional destination selector with Python `ready_when="id=back"` or JS `{readyWhen: "id=back"}`. The call can return early when a fresh, readable screen of the same app newly contains the marker and shows no progress indicator. Inspect the returned screen or use `wait` if you require the marker. |
 | `long_press(...)` | `longPress(...)` | Long-press. |
 | `swipe("up")` | `swipe("up")` | Swipe; "up" shows what is further down. |
 | `type(text, target=None)` | `type(text, target)` | Replace an input's text. |
