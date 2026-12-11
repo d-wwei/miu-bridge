@@ -27,7 +27,7 @@ internal class VirtualScreen(private val main: Handler) {
     private val frames = Handler(HandlerThread("pb-frames").apply { start() }.looper)
     private var reader: ImageReader? = null
     private var display: VirtualDisplay? = null
-    private var latest: Image? = null // touched only on the frames thread
+    private var latest: CapturedFrame<Image>? = null // touched only on the frames thread
 
     @Volatile var displayId = -1
         private set
@@ -63,8 +63,7 @@ internal class VirtualScreen(private val main: Handler) {
         make(width, height, dpi, takesKeyboard)
         runCatching { move(displayId) }.onFailure { Log.w(HelperMain.TAG, "could not carry apps over to the new display", it) }
         oldDisplay.release()
-        frames.await { if (latestFrom === oldReader) latest = null }
-        oldReader?.close()
+        closeReader(oldReader)
         off = false
         displayId
     }
@@ -108,8 +107,8 @@ internal class VirtualScreen(private val main: Handler) {
     }
 
     fun screenshot(maxWidth: Int, quality: Int): Shot = frames.await {
-        val image = latest ?: throw HelperFailure("the background display has not drawn anything yet")
-        encode(image, maxWidth, quality)
+        val frame = latest ?: throw HelperFailure("the background display has not drawn anything yet")
+        frame.screenshot(maxWidth, quality, ::encode)
     }
 
     /**
@@ -171,7 +170,7 @@ internal class VirtualScreen(private val main: Handler) {
 
     private fun deliver() {
         val give = tap ?: return
-        val image = latest ?: return
+        val image = latest?.source ?: return
         val now = android.os.SystemClock.uptimeMillis()
         val wait = tapLast + tapEvery - now
         if (wait > 0) {
@@ -195,17 +194,26 @@ internal class VirtualScreen(private val main: Handler) {
                 display?.release()
                 display = null
                 off = false
-                reader?.close()
+                closeReader(reader)
                 reader = null
                 displayId = -1
             }
         }
     }
 
+    private fun closeReader(r: ImageReader?) = frames.await {
+        if (latestFrom === r) {
+            latest?.source?.close()
+            latest = null
+            latestFrom = null
+        }
+        r?.close()
+    }
+
     private fun onFrame(r: ImageReader) {
         val image = try { r.acquireLatestImage() } catch (e: IllegalStateException) { null } ?: return
-        latest?.close()
-        latest = image
+        latest?.source?.close()
+        latest = CapturedFrame(image)
         latestFrom = r
         deliver()
     }
@@ -214,17 +222,9 @@ internal class VirtualScreen(private val main: Handler) {
         val w = image.width
         val h = image.height
         val plane = image.planes[0]
-        val src = plane.buffer.duplicate()
-        val rowBytes = w * 4
-        val tight = ByteBuffer.allocateDirect(rowBytes * h)
-        for (row in 0 until h) {
-            val start = row * plane.rowStride
-            src.limit(start + rowBytes).position(start)
-            tight.put(src)
-            src.limit(src.capacity())
+        val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            copyPixelsFromBuffer(packedRgba(plane.buffer, w, h, plane.rowStride))
         }
-        tight.rewind()
-        val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(tight) }
         val scaled = if (w > maxWidth) {
             Bitmap.createScaledBitmap(full, maxWidth, (h.toLong() * maxWidth / w).toInt(), true).also { full.recycle() }
         } else full
@@ -307,6 +307,41 @@ internal class VirtualScreen(private val main: Handler) {
         const val STEAL_TOP_FOCUS_DISABLED = 1 shl 16
         const val DISPLAY_IME_POLICY_LOCAL = 0
         const val DISPLAY_IME_POLICY_HIDE = 2
+    }
+}
+
+/** Android may pad a row for alignment. Consecutive RGBA pixels can go straight to Bitmap. */
+internal fun packedRgba(buffer: ByteBuffer, width: Int, height: Int, stride: Int): ByteBuffer {
+    val source = buffer.duplicate()
+    val rowBytes = width * 4
+    if (stride == rowBytes) {
+        source.limit(rowBytes * height).position(0)
+        return source
+    }
+    val tight = ByteBuffer.allocateDirect(rowBytes * height)
+    for (row in 0 until height) {
+        val start = row * stride
+        source.limit(start + rowBytes).position(start)
+        tight.put(source)
+    }
+    tight.flip()
+    return tight
+}
+
+/** Owned by the frame handler. A new image always starts with an empty JPEG cache. */
+internal class CapturedFrame<T>(val source: T) {
+    private var width = 0
+    private var quality = 0
+    private var shot: VirtualScreen.Shot? = null
+
+    fun screenshot(width: Int, quality: Int, encode: (T, Int, Int) -> VirtualScreen.Shot): VirtualScreen.Shot {
+        val cached = shot
+        if (cached != null && this.width == width && this.quality == quality) return cached
+        val encoded = encode(source, width, quality)
+        this.width = width
+        this.quality = quality
+        shot = encoded
+        return encoded
     }
 }
 
